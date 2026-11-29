@@ -113,6 +113,7 @@ docker compose logs -f spark-job
 ```
 
 Look for `Loaded trained fraud model artifacts` and `scored and persisted ... transactions` in the Spark job logs. If artifacts are missing, the scorer explicitly warns that it is using the deterministic baseline. Suspicious and high-risk alerts appear on the dashboard; all scored events are written under HDFS `/data/scored`, partitioned by batch and event date.
+MongoDB expires alerts 30 days after ingestion, independently of the transaction's event timestamp.
 
 Start the Streamlit dashboard:
 
