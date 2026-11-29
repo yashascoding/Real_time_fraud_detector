@@ -1,4 +1,28 @@
 services:
+  producer:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: producers/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ${FRAUD_CSV:-./data/transactions.csv}:/data/input.csv:ro
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    command:
+      - python
+      - producers/kafka_producer.py
+      - --bootstrap
+      - kafka:29092
+      - --csv
+      - /data/input.csv
+      - --count
+      - "1000"
+      - --speed
+      - "20"
+
   kafka:
     image: confluentinc/cp-kafka:7.7.1
     hostname: kafka
@@ -37,7 +61,7 @@ services:
       retries: 10
 
   spark-master:
-    image: bitnami/spark:3.5.3
+    image: bitnamilegacy/spark:3.5.3
     environment:
       SPARK_MODE: master
       SPARK_RPC_AUTHENTICATION_ENABLED: no
@@ -47,9 +71,14 @@ services:
       - "7077:7077"
 
   spark-worker:
-    image: bitnami/spark:3.5.3
+    image: bitnamilegacy/spark:3.5.3
     depends_on:
-      - spark-master
+      spark-master:
+        condition: service_started
+      checkpoint-init:
+        condition: service_completed_successfully
+    volumes:
+      - spark-checkpoints:/checkpoints
     environment:
       SPARK_MODE: worker
       SPARK_MASTER_URL: spark://spark-master:7077
@@ -67,10 +96,14 @@ services:
         condition: service_healthy
       spark-master:
         condition: service_started
+      checkpoint-init:
+        condition: service_completed_successfully
+      hdfs-init:
+        condition: service_completed_successfully
       namenode:
-        condition: service_started
+        condition: service_healthy
       datanode:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - .:/app:ro
       - spark-checkpoints:/checkpoints
@@ -80,7 +113,7 @@ services:
       MONGO_DB: fraud
       MODEL_DIR: /app/ml/artifacts
       CHECKPOINT_DIR: /checkpoints/fraud-scoring
-      HDFS_OUTPUT: hdfs://namenode:9000/data/scored
+      HDFS_OUTPUT: hdfs://namenode:8020/data/scored
     command:
       - spark-submit
       - --master
@@ -96,11 +129,16 @@ services:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
     ports:
       - "9870:9870"
-      - "9000:9000"
+      - "9000:8020"
     environment:
       CLUSTER_NAME: fraud
     volumes:
       - hadoop-namenode:/hadoop/dfs/name
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9870/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   datanode:
     image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
@@ -108,9 +146,32 @@ services:
       - namenode
     environment:
       SERVICE_PRECONDITION: "namenode:9870"
-      CORE_CONF_fs_defaultFS: "hdfs://namenode:9000"
+      CORE_CONF_fs_defaultFS: "hdfs://namenode:8020"
     volumes:
       - hadoop-datanode:/hadoop/dfs/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9864/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  hdfs-init:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    depends_on:
+      namenode:
+        condition: service_healthy
+    environment:
+      CORE_CONF_fs_defaultFS: "hdfs://namenode:8020"
+    entrypoint: ["bash", "-c"]
+    command: ["hdfs dfs -fs hdfs://namenode:8020 -mkdir -p /data/scored && hdfs dfs -fs hdfs://namenode:8020 -chmod -R 777 /data"]
+
+  checkpoint-init:
+    image: bitnamilegacy/spark:3.5.3
+    user: "0:0"
+    entrypoint: ["bash", "-c"]
+    command: ["mkdir -p /checkpoints/fraud-scoring && chown -R 1001:0 /checkpoints"]
+    volumes:
+      - spark-checkpoints:/checkpoints
 
   dashboard:
     build:
@@ -120,6 +181,8 @@ services:
       - mongo
     environment:
       MONGO_URI: mongodb://mongo:27017
+      DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:-admin}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
     ports:
       - "8501:8501"
 

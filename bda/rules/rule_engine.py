@@ -38,7 +38,12 @@ class RuleEngine:
             fired.append("blacklisted_ip")
         if event.get("is_new_device") and amount >= 800:
             fired.append("new_device_large_amount")
-        if float(event.get("distance_km", 0) or 0) > 1000:
+        distance_km = max(
+            float(event.get("distance_km", 0) or 0),
+            float(event.get("prev_txn_distance_km", 0) or 0),
+            float(event.get("home_distance_km", 0) or 0),
+        )
+        if distance_km > 1000 or int(event.get("rule_impossible_travel", 0) or 0) == 1:
             fired.append("impossible_travel")
         if int(event.get("txn_count_60m", 0) or 0) > 5:
             fired.append("rapid_fire")

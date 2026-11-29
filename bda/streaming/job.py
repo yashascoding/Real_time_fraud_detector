@@ -8,7 +8,13 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import ArrayType, DoubleType, StringType, StructField, StructType
 
-from features.schemas import TRANSACTION_SCHEMA
+from features.schemas import (
+    BEHAVIOUR_SCHEMA,
+    DEVICE_SCHEMA,
+    LOCATION_SCHEMA,
+    NETWORK_SCHEMA,
+    TRANSACTION_SCHEMA,
+)
 from ml.score import FraudScorer
 from storage.mongo_writer import MongoAlertWriter
 
@@ -40,7 +46,7 @@ def build_transactions(spark: SparkSession) -> DataFrame:
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
         .option("subscribe", "transactions")
-        .option("startingOffsets", "latest")
+        .option("startingOffsets", "earliest")
         .option("maxOffsetsPerTrigger", 1000)
         .load()
     )
@@ -48,7 +54,7 @@ def build_transactions(spark: SparkSession) -> DataFrame:
         F.from_json(F.col("value").cast("string"), TRANSACTION_SCHEMA).alias("event")
     ).select("event.*")
 
-    return (
+    transactions = (
         parsed.filter(
             F.col("txn_id").isNotNull()
             & F.col("account_id").isNotNull()
@@ -69,6 +75,8 @@ def build_transactions(spark: SparkSession) -> DataFrame:
         .withColumn("merchant_risk", F.coalesce("merchant_risk", F.lit(0.0)))
     )
 
+    return transactions
+
 
 def score_batch(
     batch: DataFrame,
@@ -76,6 +84,64 @@ def score_batch(
     scorer: FraudScorer,
     alert_writer: MongoAlertWriter,
 ) -> None:
+    spark = batch.sparkSession
+
+    def read_companion(topic: str, schema: StructType) -> DataFrame:
+        return (
+            spark.read.format("kafka")
+            .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
+            .option("subscribe", topic)
+            .option("startingOffsets", "earliest")
+            .option("endingOffsets", "latest")
+            .load()
+            .select(F.from_json(F.col("value").cast("string"), schema).alias("event"))
+            .select("event.*")
+        )
+
+    locations = read_companion("location-events", LOCATION_SCHEMA).select(
+        "txn_id",
+        F.col("lat").alias("companion_lat"),
+        F.col("lon").alias("companion_lon"),
+    ).dropDuplicates(["txn_id"])
+    behaviour = read_companion("behaviour-logs", BEHAVIOUR_SCHEMA).select(
+        "txn_id",
+        F.col("failed_logins").alias("companion_failed_logins"),
+    ).dropDuplicates(["txn_id"])
+    network = read_companion("network-events", NETWORK_SCHEMA).select(
+        "txn_id",
+        F.col("ip_reputation").alias("companion_ip_reputation"),
+        F.col("vpn_flag").alias("companion_vpn_flag"),
+        F.col("blacklisted_ip").alias("companion_blacklisted_ip"),
+    ).dropDuplicates(["txn_id"])
+    devices = read_companion("device-events", DEVICE_SCHEMA).select(
+        "account_id",
+        F.col("is_new_device").alias("companion_is_new_device"),
+    ).dropDuplicates(["account_id"])
+
+    batch = (
+        batch
+        .join(locations, "txn_id", "left")
+        .join(behaviour, "txn_id", "left")
+        .join(network, "txn_id", "left")
+        .join(devices, "account_id", "left")
+        .withColumn("lat", F.coalesce("lat", "companion_lat"))
+        .withColumn("lon", F.coalesce("lon", "companion_lon"))
+        .withColumn("failed_logins", F.coalesce("companion_failed_logins", "failed_logins", F.lit(0)))
+        .withColumn("ip_reputation", F.coalesce("companion_ip_reputation", "ip_reputation", F.lit(0.0)))
+        .withColumn("vpn_flag", F.coalesce("companion_vpn_flag", "vpn_flag", F.lit(False)))
+        .withColumn("blacklisted_ip", F.coalesce("companion_blacklisted_ip", "blacklisted_ip", F.lit(False)))
+        .withColumn("is_new_device", F.coalesce("companion_is_new_device", "is_new_device", F.lit(False)))
+        .drop(
+            "companion_lat",
+            "companion_lon",
+            "companion_failed_logins",
+            "companion_ip_reputation",
+            "companion_vpn_flag",
+            "companion_blacklisted_ip",
+            "companion_is_new_device",
+        )
+    )
+
     scored_events = []
     for row in batch.toLocalIterator():
         event = row.asDict(recursive=True)

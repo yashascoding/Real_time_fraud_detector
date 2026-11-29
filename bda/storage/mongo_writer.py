@@ -11,7 +11,10 @@ class MongoAlertWriter:
         self.client = MongoClient(uri, serverSelectionTimeoutMS=3000)
         self.collection = self.client[database]["alerts"]
         self.collection.create_index([("account_id", ASCENDING), ("timestamp", ASCENDING)])
-        self.collection.create_index("timestamp", expireAfterSeconds=60 * 60 * 24 * 30)
+        for name, details in self.collection.index_information().items():
+            if details.get("key") == [("timestamp", 1)] and "expireAfterSeconds" in details:
+                self.collection.drop_index(name)
+        self.collection.create_index("ingested_at", expireAfterSeconds=60 * 60 * 24 * 30)
 
     def write(self, event: dict) -> None:
         if event.get("risk_level") not in {"Suspicious", "High Risk"}:
@@ -20,7 +23,10 @@ class MongoAlertWriter:
         document.setdefault("timestamp", datetime.now(timezone.utc))
         self.collection.update_one(
             {"txn_id": document["txn_id"]},
-            {"$set": document},
+            {
+                "$set": document,
+                "$setOnInsert": {"ingested_at": datetime.now(timezone.utc)},
+            },
             upsert=True,
         )
 

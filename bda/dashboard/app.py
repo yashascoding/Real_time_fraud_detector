@@ -8,6 +8,25 @@ from pymongo import MongoClient
 
 
 st.set_page_config(page_title="Fraud Operations", layout="wide")
+
+dashboard_user = os.getenv("DASHBOARD_USERNAME")
+dashboard_password = os.getenv("DASHBOARD_PASSWORD")
+if dashboard_user and dashboard_password and "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+if dashboard_user and dashboard_password and not st.session_state.authenticated:
+    st.title("Fraud Operations Login")
+    with st.form("login"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign in")
+    if submitted:
+        if username == dashboard_user and password == dashboard_password:
+            st.session_state.authenticated = True
+            st.rerun()
+        else:
+            st.error("Invalid credentials")
+    st.stop()
+
 st.title("Real-Time Fraud Detection")
 
 uri = os.getenv("MONGO_URI", "mongodb://localhost:27017")
