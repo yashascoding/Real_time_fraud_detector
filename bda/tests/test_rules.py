@@ -18,3 +18,9 @@ def test_new_device_large_amount_trigger():
     engine = RuleEngine()
     result = engine.classify(0.5, 0.5, {"amount": 900, "is_new_device": True})
     assert "new_device_large_amount" in result["triggered_rules"]
+
+
+def test_impossible_travel_uses_feature_fields():
+    engine = RuleEngine()
+    result = engine.classify(0.2, 0.2, {"prev_txn_distance_km": 1800})
+    assert "impossible_travel" in result["triggered_rules"]

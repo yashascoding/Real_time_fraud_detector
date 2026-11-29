@@ -37,6 +37,14 @@ py -3.13 -m venv .venv
 docker compose up --build
 ```
 
+For a password-protected dashboard, copy `.env.example` to `.env` and set
+`DASHBOARD_PASSWORD` before starting Docker:
+
+```powershell
+Copy-Item .env.example .env
+docker compose --profile demo up -d --build
+```
+
 The dashboard is available at `http://localhost:8501`. Kafka is exposed on `localhost:9092`, MongoDB on `localhost:27017`, Spark UI on `localhost:8080`, and the Hadoop NameNode UI on `http://localhost:9870`.
 
 In another terminal, publish transactions after the services are ready:
@@ -44,6 +52,23 @@ In another terminal, publish transactions after the services are ready:
 ```bash
 .\.venv\Scripts\python.exe producers\kafka_producer.py --speed 10 --count 100
 ```
+
+### Docker demo with the 100k fraud dataset
+
+After training the model, start the full stack and replay the first 1,000 rows
+from the labelled dataset (the label is not sent to Kafka):
+
+```powershell
+$env:FRAUD_CSV = "C:\Users\Chethan\fraud_transactions_100k_50cols.csv"
+docker compose --profile demo up -d --build
+docker compose --profile demo ps
+docker compose logs -f spark-job
+```
+
+The demo profile includes a one-shot producer. Open the dashboard at
+`http://localhost:8501`; Spark UI is at `http://localhost:8080`, and the
+NameNode UI is at `http://localhost:9870`. The streaming job replays retained
+Kafka events from the beginning when starting with a fresh checkpoint.
 
 The `spark-job` Compose service submits `streaming/job.py` to Spark and writes its streaming checkpoint to a named volume. The producer uses the shared offline feature engineering code before publishing so trained and streaming model inputs align. Stop the pipeline with `docker compose down`; keep volumes to preserve MongoDB/HDFS data and the checkpoint. To reset offsets/checkpoint state, remove the Compose volumes intentionally with `docker compose down -v`.
 
@@ -66,6 +91,12 @@ Run unit tests:
 
 ```bash
 .\.venv\Scripts\python.exe -m pytest -m "not integration"
+```
+
+Run Docker integration checks while the Compose stack is active:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_integration_placeholder.py -m integration -v
 ```
 
 Replay synthetic events directly from a terminal:

@@ -31,33 +31,57 @@ def utc_timestamp() -> str:
 
 
 def transaction_event(row: pd.Series) -> dict:
-    return {
+    external = "is_fraud" in row.index
+    event = {
         "txn_id": str(row["txn_id"]),
-        "account_id": str(row["account_id"]),
+        "account_id": str(row["account_id"] if "account_id" in row.index else row["user_id"]),
         "amount": float(row["amount"]),
-        "currency": str(row["currency"]),
-        "timestamp": utc_timestamp(),
+        "currency": str(row["currency"] if "currency" in row.index else "INR"),
+        "timestamp": str(row["event_time"]) if external else utc_timestamp(),
         "merchant_id": str(row["merchant_id"]),
-        "channel": str(row["channel"]),
+        "channel": str(row["channel"] if "channel" in row.index else row["payment_channel"]),
         "device_id": str(row["device_id"]),
-        "lat": float(row["lat"]),
-        "lon": float(row["lon"]),
-        "is_new_device": bool(row.get("is_new_device", False)),
-        "failed_logins": int(row.get("failed_logins", 0)),
-        "ip_reputation": float(row.get("ip_reputation", 0)),
-        "vpn_flag": bool(row.get("vpn_flag", False)),
-        "blacklisted_ip": bool(row.get("blacklisted_ip", False)),
-        "merchant_risk": float(row.get("merchant_risk", 0)),
+        "lat": float(row["lat"] if "lat" in row.index else row["latitude"]),
+        "lon": float(row["lon"] if "lon" in row.index else row["longitude"]),
+        "is_new_device": bool(row["is_new_device"]) if "is_new_device" in row.index else False,
+        "failed_logins": int(row["failed_logins"] if "failed_logins" in row.index else row["failed_logins_24h"]),
+        "ip_reputation": float(row["ip_reputation"] if "ip_reputation" in row.index else row["ip_risk_score"] / 100),
+        "vpn_flag": bool(row["vpn_flag"] if "vpn_flag" in row.index else row["is_anonymised_network"]),
+        "blacklisted_ip": bool(row["blacklisted_ip"] if "blacklisted_ip" in row.index else row["ip_risk_score"] >= 80),
+        "merchant_risk": float(row["merchant_risk"] if "merchant_risk" in row.index else row["merchant_risk_score"] / 100),
         "amount_to_account_avg": float(row.get("amount_to_account_avg", 1)),
-        "txn_count_60m": int(row.get("txn_count_60m", 1)),
+        "txn_count_60m": int(row["txn_count_60m"] if "txn_count_60m" in row.index else row["txn_count_1h"]),
         "failed_logins_before_txn": int(row.get("failed_logins", 0)),
     }
+    if external:
+        for column in row.index:
+            value = row[column]
+            if (
+                column not in event
+                and column not in {"fraud", "is_fraud"}
+                and pd.api.types.is_number(value)
+            ):
+                event[column] = float(value) if isinstance(value, float) or pd.api.types.is_float(value) else int(value)
+    return event
 
 
 def replay(csv_path: Path, bootstrap: str, count: int, speed: float) -> None:
     if Producer is None:
         raise RuntimeError("confluent-kafka is not installed")
-    frame = engineer_offline_features(pd.read_csv(csv_path))
+    frame = pd.read_csv(csv_path)
+    if "is_fraud" in frame.columns:
+        frame["account_id"] = frame["user_id"]
+        frame["timestamp"] = pd.to_datetime(frame["event_time"], errors="coerce")
+        frame["amount_to_account_avg"] = frame["amount_to_avg_ratio"]
+        frame["txn_count_60m"] = frame["txn_count_1h"]
+        frame["failed_logins"] = frame["failed_logins_24h"]
+        frame["ip_reputation"] = frame["ip_risk_score"] / 100
+        frame["vpn_flag"] = frame["is_anonymised_network"].astype(bool)
+        frame["merchant_risk"] = frame["merchant_risk_score"] / 100
+        frame["failed_logins_before_txn"] = frame["failed_logins_24h"]
+        frame["merchant_risk"] = frame["merchant_risk_score"] / 100
+    else:
+        frame = engineer_offline_features(frame)
     producer = Producer({"bootstrap.servers": bootstrap})
     rows = frame.head(count).to_dict("records")
 
@@ -72,6 +96,7 @@ def replay(csv_path: Path, bootstrap: str, count: int, speed: float) -> None:
             producer.flush()
         time.sleep(1.0 / max(speed, 0.01))
     producer.flush()
+    companion_events(bootstrap, min(count, 1000))
 
 
 def companion_events(bootstrap: str, count: int) -> None:
