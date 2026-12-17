@@ -1,4 +1,4 @@
-FROM bitnami/spark:3.5.3
+FROM bitnamilegacy/spark:3.5.3
 
 USER root
 RUN python3 -m pip install --no-cache-dir \

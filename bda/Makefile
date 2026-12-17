@@ -1,21 +1,20 @@
 .PHONY: setup data test producer dashboard train
 
 setup:
-	python -m venv .venv
-	.venv/Scripts/python -m pip install --upgrade pip
-	.venv/Scripts/python -m pip install -r requirements.txt
+	python -m pip install --upgrade pip
+	python -m pip install -r backend/requirements.txt
 
 data:
-	python data/generate_data.py
+	python backend/data/generate_data.py
 
 train:
-	python ml/train.py
+	python backend/ml/train.py
 
 test:
-	pytest -m "not integration"
+	python -m pytest -c backend/pytest.ini backend/tests -m "not integration"
 
 producer:
-	python producers/kafka_producer.py --speed 10 --count 1000
+	python backend/producers/kafka_producer.py --speed 10 --count 1000
 
 dashboard:
-	streamlit run dashboard/app.py
+	streamlit run frontend/dashboard/app.py

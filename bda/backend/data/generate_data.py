@@ -72,9 +72,9 @@ def generate(count: int, seed: int, output: Path) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--count", type=int, default=10000)
+    parser.add_argument("--count", type=int, default=100000)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--output", type=Path, default=Path("data"))
+    parser.add_argument("--output", type=Path, default=Path("backend/data"))
     args = parser.parse_args()
     frame = generate(args.count, args.seed, args.output)
     print(f"Generated {len(frame)} transactions ({int(frame['fraud'].sum())} injected fraud)")
