@@ -47,7 +47,7 @@ def transaction_event(row: pd.Series) -> dict:
         "failed_logins": int(row["failed_logins"] if "failed_logins" in row.index else row["failed_logins_24h"]),
         "ip_reputation": float(row["ip_reputation"] if "ip_reputation" in row.index else row["ip_risk_score"] / 100),
         "vpn_flag": bool(row["vpn_flag"] if "vpn_flag" in row.index else row["is_anonymised_network"]),
-        "blacklisted_ip": bool(row["blacklisted_ip"] if "blacklisted_ip" in row.index else row["ip_risk_score"] >= 80),
+        "blacklisted_ip": bool(row["blacklisted_ip"] if "blacklisted_ip" in row.index else False),
         "merchant_risk": float(row["merchant_risk"] if "merchant_risk" in row.index else row["merchant_risk_score"] / 100),
         "amount_to_account_avg": float(row.get("amount_to_account_avg", 1)),
         "txn_count_60m": int(row["txn_count_60m"] if "txn_count_60m" in row.index else row["txn_count_1h"]),
@@ -58,16 +58,30 @@ def transaction_event(row: pd.Series) -> dict:
             value = row[column]
             if (
                 column not in event
-                and column not in {"fraud", "is_fraud"}
+                and column not in {
+                    "fraud",
+                    "is_fraud",
+                    "fraud_pattern",
+                    "target",
+                    "label",
+                }
                 and pd.api.types.is_number(value)
             ):
                 event[column] = float(value) if isinstance(value, float) or pd.api.types.is_float(value) else int(value)
     return event
 
 
-def replay(csv_path: Path, bootstrap: str, count: int, speed: float) -> None:
+def replay(
+    csv_path: Path,
+    bootstrap: str,
+    count: int,
+    speed: float,
+    offset: int = 0,
+) -> None:
     if Producer is None:
         raise RuntimeError("confluent-kafka is not installed")
+    if offset < 0:
+        raise ValueError("offset must be zero or greater")
     frame = pd.read_csv(csv_path)
     if "is_fraud" in frame.columns:
         frame["account_id"] = frame["user_id"]
@@ -83,7 +97,7 @@ def replay(csv_path: Path, bootstrap: str, count: int, speed: float) -> None:
     else:
         frame = engineer_offline_features(frame)
     producer = Producer({"bootstrap.servers": bootstrap})
-    rows = frame.head(count).to_dict("records")
+    rows = frame.iloc[offset : offset + count].to_dict("records")
 
     for index, row in enumerate(rows, start=1):
         event = transaction_event(pd.Series(row))
@@ -121,11 +135,17 @@ def companion_events(bootstrap: str, count: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bootstrap", default="localhost:9092")
-    parser.add_argument("--csv", type=Path, default=Path("data/transactions.csv"))
+    parser.add_argument("--csv", type=Path, default=Path("backend/data/transactions.csv"))
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--speed", type=float, default=10.0)
+    parser.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="zero-based row to start from in the CSV (useful for sending a later chunk)",
+    )
     args = parser.parse_args()
-    replay(args.csv, args.bootstrap, args.count, args.speed)
+    replay(args.csv, args.bootstrap, args.count, args.speed, args.offset)
 
 
 if __name__ == "__main__":

@@ -16,26 +16,32 @@ The system follows a four-stage flow:
 ```text
 fraud-bda/
 ├── docker-compose.yml
-├── data/
-├── producers/
-├── streaming/
-├── features/
-├── ml/
-├── rules/
-├── storage/
-├── dashboard/
-└── tests/
+├── backend/
+│   ├── data/
+│   ├── features/
+│   ├── ml/
+│   ├── producers/
+│   ├── rules/
+│   ├── storage/
+│   ├── streaming/
+│   ├── tests/
+│   └── requirements.txt
+└── frontend/
+    ├── dashboard/
+    └── requirements.txt
 ```
 
 ## Quick start
 
 ```bash
 py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe data\generate_data.py
-.\.venv\Scripts\python.exe ml\train.py --csv data\transactions.csv --artifacts ml\artifacts
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe backend\data\generate_data.py
+.\.venv\Scripts\python.exe backend\ml\train.py --csv backend\data\transactions.csv --artifacts backend\ml\artifacts
 docker compose up --build
 ```
+
+The generator creates 100,000 transactions by default. Model training uses a stratified 70/15/15 train/validation/test split (70,000/15,000/15,000 rows for this dataset).
 
 For a password-protected dashboard, copy `.env.example` to `.env` and set
 `DASHBOARD_PASSWORD` before starting Docker:
@@ -45,13 +51,15 @@ Copy-Item .env.example .env
 docker compose --profile demo up -d --build
 ```
 
-The dashboard is available at `http://localhost:8501`. Kafka is exposed on `localhost:9092`, MongoDB on `localhost:27017`, Spark UI on `localhost:8080`, and the Hadoop NameNode UI on `http://localhost:9870`.
+The dashboard is available at `http://localhost:8501`. It includes a risk overview, searchable alert queue with CSV export, account and score charts, and a scoring explanation. Use its **Refresh alerts** button to reload MongoDB data. Kafka is exposed on `localhost:9092`, MongoDB on `localhost:27017`, Spark UI on `localhost:8080`, and the Hadoop NameNode UI on `http://localhost:9870`.
 
 In another terminal, publish transactions after the services are ready:
 
 ```bash
-.\.venv\Scripts\python.exe producers\kafka_producer.py --speed 10 --count 100
+.\.venv\Scripts\python.exe backend\producers\kafka_producer.py --speed 10 --count 100
 ```
+
+To send a later, non-overlapping chunk of the held-out test data, use `--offset` with `--count`. For example, `--offset 1000 --count 1000` sends CSV rows 1,001 through 2,000.
 
 ### Docker demo with the 100k fraud dataset
 
@@ -70,7 +78,7 @@ The demo profile includes a one-shot producer. Open the dashboard at
 NameNode UI is at `http://localhost:9870`. The streaming job replays retained
 Kafka events from the beginning when starting with a fresh checkpoint.
 
-The `spark-job` Compose service submits `streaming/job.py` to Spark and writes its streaming checkpoint to a named volume. The producer uses the shared offline feature engineering code before publishing so trained and streaming model inputs align. Stop the pipeline with `docker compose down`; keep volumes to preserve MongoDB/HDFS data and the checkpoint. To reset offsets/checkpoint state, remove the Compose volumes intentionally with `docker compose down -v`.
+The `spark-job` Compose service submits `backend/streaming/job.py` to Spark and writes its streaming checkpoint to a named volume. The producer uses the shared offline feature engineering code before publishing so trained and streaming model inputs align. Stop the pipeline with `docker compose down`; keep volumes to preserve MongoDB/HDFS data and the checkpoint. To reset offsets/checkpoint state, remove the Compose volumes intentionally with `docker compose down -v`.
 
 ## Topics
 
@@ -90,19 +98,19 @@ The current scoring job consumes `transactions`; the generated transaction messa
 Run unit tests:
 
 ```bash
-.\.venv\Scripts\python.exe -m pytest -m "not integration"
+.\.venv\Scripts\python.exe -m pytest -c backend\pytest.ini backend\tests -m "not integration"
 ```
 
 Run Docker integration checks while the Compose stack is active:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_integration_placeholder.py -m integration -v
+.\.venv\Scripts\python.exe -m pytest -c backend\pytest.ini backend\tests/test_integration_placeholder.py -m integration -v
 ```
 
 Replay synthetic events directly from a terminal:
 
 ```bash
-.\.venv\Scripts\python.exe producers\kafka_producer.py --speed 10 --count 100
+.\.venv\Scripts\python.exe backend\producers\kafka_producer.py --speed 10 --count 100
 ```
 
 Check that the job is running and inspect its logs:
@@ -118,7 +126,7 @@ MongoDB expires alerts 30 days after ingestion, independently of the transaction
 Start the Streamlit dashboard:
 
 ```bash
-.\.venv\Scripts\streamlit.exe run dashboard\app.py
+.\.venv\Scripts\streamlit.exe run frontend\dashboard\app.py
 ```
 
 ## Detection policy

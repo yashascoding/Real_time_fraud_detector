@@ -6,7 +6,13 @@
 
 ## Overview
 
-This project is designed for real-time fraud detection in financial transactions. It combines multiple data sources, streaming data processing, machine learning, rule-based analysis, and monitoring to identify suspicious behavior and assess transaction risk. This project detects fraudulent transactions in real time.
+This project detects suspicious financial transactions using Kafka, Spark Structured Streaming, machine learning, rules, MongoDB, and HDFS.
+
+## Project structure
+
+- `bda/frontend/` contains the Streamlit fraud monitoring dashboard.
+- `bda/backend/` contains the Kafka producer, Spark streaming job, data and feature code, model scoring, rules, and storage components.
+- `bda/docker-compose.yml` starts the complete application stack.
 
 ## Key Components
 

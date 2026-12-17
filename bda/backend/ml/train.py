@@ -54,13 +54,13 @@ def train(csv_path: Path, artifact_dir: Path) -> dict:
 
     train_frame, holdout_frame = train_test_split(
         frame,
-        test_size=0.30,
+        train_size=0.70,
         random_state=42,
         stratify=frame[target],
     )
     validation_frame, test_frame = train_test_split(
         holdout_frame,
-        test_size=0.50,
+        train_size=0.50,
         random_state=42,
         stratify=holdout_frame[target],
     )
@@ -78,7 +78,7 @@ def train(csv_path: Path, artifact_dir: Path) -> dict:
         max_depth=20,
         min_samples_leaf=2,
         random_state=42,
-        n_jobs=-1,
+        n_jobs=1,
     )
     supervised.fit(x_train, y_train)
 
@@ -142,8 +142,8 @@ def train(csv_path: Path, artifact_dir: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--csv", type=Path, default=Path("data/transactions.csv"))
-    parser.add_argument("--artifacts", type=Path, default=Path("ml/artifacts"))
+    parser.add_argument("--csv", type=Path, default=Path("backend/data/transactions.csv"))
+    parser.add_argument("--artifacts", type=Path, default=Path("backend/ml/artifacts"))
     args = parser.parse_args()
     print(train(args.csv, args.artifacts))
 

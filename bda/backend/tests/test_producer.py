@@ -23,6 +23,7 @@ def test_external_dataset_event_maps_features_without_leaking_label():
             "amount_to_avg_ratio": 1.5,
             "failed_logins": 2,
             "is_fraud": 1,
+            "fraud_pattern": 3,
         }
     )
 
@@ -33,3 +34,4 @@ def test_external_dataset_event_maps_features_without_leaking_label():
     assert event["ip_risk_score"] == 40.0
     assert event["txn_count_1h"] == 3
     assert "is_fraud" not in event
+    assert "fraud_pattern" not in event

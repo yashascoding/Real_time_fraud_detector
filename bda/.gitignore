@@ -2,7 +2,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-data/*.csv
-data/*.parquet
-ml/artifacts/
+backend/data/*.csv
+backend/data/*.parquet
+backend/ml/artifacts/
 .env

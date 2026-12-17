@@ -23,6 +23,7 @@ BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
 CHECKPOINT_DIR = os.getenv("CHECKPOINT_DIR", "/checkpoints/fraud-scoring")
 HDFS_OUTPUT = os.getenv("HDFS_OUTPUT", "hdfs://namenode:9000/data/scored")
 MODEL_DIR = os.getenv("MODEL_DIR", "/app/ml/artifacts")
+KAFKA_STARTING_OFFSETS = os.getenv("KAFKA_STARTING_OFFSETS", "earliest")
 SCORE_SCHEMA = StructType([
     StructField("risk_score", DoubleType(), False),
     StructField("risk_level", StringType(), False),
@@ -46,7 +47,7 @@ def build_transactions(spark: SparkSession) -> DataFrame:
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
         .option("subscribe", "transactions")
-        .option("startingOffsets", "earliest")
+        .option("startingOffsets", KAFKA_STARTING_OFFSETS)
         .option("maxOffsetsPerTrigger", 1000)
         .load()
     )

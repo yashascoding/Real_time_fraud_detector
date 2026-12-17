@@ -2,13 +2,13 @@ services:
   producer:
     profiles: ["demo"]
     build:
-      context: .
+      context: ./backend
       dockerfile: producers/Dockerfile
     depends_on:
       kafka:
         condition: service_healthy
     volumes:
-      - ${FRAUD_CSV:-./data/transactions.csv}:/data/input.csv:ro
+      - ${FRAUD_CSV:-./backend/data/transactions.csv}:/data/input.csv:ro
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     command:
@@ -87,7 +87,7 @@ services:
 
   spark-job:
     build:
-      context: .
+      context: ./backend
       dockerfile: streaming/Dockerfile
     depends_on:
       kafka:
@@ -105,14 +105,15 @@ services:
       datanode:
         condition: service_healthy
     volumes:
-      - .:/app:ro
+      - ./backend:/app:ro
       - spark-checkpoints:/checkpoints
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       MONGO_URI: mongodb://mongo:27017
       MONGO_DB: fraud
       MODEL_DIR: /app/ml/artifacts
-      CHECKPOINT_DIR: /checkpoints/fraud-scoring
+      CHECKPOINT_DIR: ${CHECKPOINT_DIR:-/checkpoints/fraud-scoring}
+      KAFKA_STARTING_OFFSETS: ${KAFKA_STARTING_OFFSETS:-earliest}
       HDFS_OUTPUT: hdfs://namenode:8020/data/scored
     command:
       - spark-submit
@@ -175,7 +176,7 @@ services:
 
   dashboard:
     build:
-      context: .
+      context: ./frontend
       dockerfile: dashboard/Dockerfile
     depends_on:
       - mongo

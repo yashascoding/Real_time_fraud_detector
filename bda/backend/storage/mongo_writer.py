@@ -33,6 +33,7 @@ class MongoAlertWriter:
     def write_batch(self, events: Iterable[dict]) -> int:
         count = 0
         for event in events:
-            self.write(event)
-            count += 1
+            if event.get("risk_level") in {"Suspicious", "High Risk"}:
+                self.write(event)
+                count += 1
         return count
